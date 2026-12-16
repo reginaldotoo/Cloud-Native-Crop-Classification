@@ -1,27 +1,20 @@
 # Outputs (GeoTIFFs are too large for GitHub)
-outputs/*.tif
-outputs/aafc_*.tif
+outputs/
 
 # Python
 __pycache__/
 *.pyc
-*.pyo
+.pytest_cache/
 *.egg-info/
-dist/
-build/
-.eggs/
 
 # Virtual environments
 venv/
 env/
 .venv/
 
-# IDE
+# IDE / OS
 .vscode/
 .idea/
-*.swp
-*.swo
-
-# OS
 .DS_Store
 Thumbs.db
+__MACOSX/
