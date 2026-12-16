@@ -75,10 +75,10 @@ Corn recall is the main weakness — 465 Corn pixels were misclassified as Soybe
 
 ```
 pip install -r requirements.txt
-python cloud_native_pipeline.py
+python Cloud_Native_Pipeline.py
 ```
 
-The study area (`data/roi/Macdonald.shp`) and training polygons (`data/training/Macdonald_Training.shp`) are included, so the pipeline runs as is. To use another area, replace them and change `EPSG` at the top of the script to the area's UTM zone.
+The study area (`Data/Macdonald/Macdonald.shp`) and training polygons (`Data/Training/Macdonald_Training.shp`) are included, so the pipeline runs as is. To use another area, replace them and change `EPSG` at the top of the script to the area's UTM zone.
 
 The script takes about 15–20 minutes end to end, mostly spent on the data transfer from Azure during prediction. The AAFC raster is cached locally after the first download.
 
@@ -102,6 +102,6 @@ The tests run offline on synthetic arrays: they check that block-by-block predic
 ## Notes
 
 - The polygon-level train/test split is critical. A pixel-level split inflates accuracy to ~99.9% due to spatial autocorrelation between adjacent pixels within the same field. The polygon-level split gives honest numbers.
-- The training polygons in `data/training/` are field polygons with a `Class` column (1 = Cereals, 2 = Canola, 3 = Soybeans, 4 = Corn) and a `Crop` column.
+- The training polygons in `Data/Training/` are field polygons with a `Class` column (1 = Cereals, 2 = Canola, 3 = Soybeans, 4 = Corn) and a `Crop` column.
 - Planetary Computer's signed URLs expire after a few hours. If the script fails with a CURL/DNS error partway through, run it again from the top to get fresh tokens.
 - This pipeline is intentionally single-script and self-contained. For a production system you'd want config files, logging, and modular packaging — but for a portfolio project, readability and reproducibility come first.

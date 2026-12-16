@@ -29,8 +29,8 @@ import os
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # --- Paths ---
-ROI_PATH = os.path.join(SCRIPT_DIR, "data", "roi", "Macdonald.shp")
-TRAINING_PATH = os.path.join(SCRIPT_DIR, "data", "training", "Macdonald_Training.shp")
+ROI_PATH = os.path.join(SCRIPT_DIR, "Data", "Macdonald", "Macdonald.shp")
+TRAINING_PATH = os.path.join(SCRIPT_DIR, "Data", "Training", "Macdonald_Training.shp")
 OUTPUT_DIR = os.path.join(SCRIPT_DIR, "outputs")
 
 # --- Sensor / temporal ---

@@ -5,7 +5,7 @@ import numpy as np
 import rasterio
 import xarray as xr
 
-import cloud_native_pipeline as pipe
+import Cloud_Native_Pipeline as pipe
 
 
 class ThresholdClassifier:
