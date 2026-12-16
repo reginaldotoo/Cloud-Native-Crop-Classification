@@ -19,6 +19,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap
 import rasterio
 import requests
+import json
 import time
 import os
 
@@ -528,6 +529,11 @@ def train_and_evaluate(X, y, polygon_ids):
     print(f"\nPolygon-level split:")
     print(f"  Train: {len(train_polys)} polygons ({len(X_train)} pixels)")
     print(f"  Test:  {len(test_polys)} polygons ({len(X_test)} pixels)")
+    test_poly_classes = poly_classes[np.isin(unique_polys, test_polys)]
+    test_polys_per_class = {
+        name: int((test_poly_classes == i + 1).sum()) for i, name in enumerate(CLASS_NAMES)
+    }
+    print(f"  Test polygons per class: {test_polys_per_class}")
 
     print(f"\nTraining RF ({RF_N_ESTIMATORS} trees)...")
     clf = RandomForestClassifier(
@@ -555,37 +561,75 @@ def train_and_evaluate(X, y, polygon_ids):
 
     print(f"\nOverall Accuracy: {oa:.4f}")
     print(f"Kappa: {kappa:.4f}")
+
+    # Save the numbers reported in the README, so they can be reproduced and checked
+    report = classification_report(y_test, y_pred, target_names=CLASS_NAMES, output_dict=True)
+    metrics = {
+        "overall_accuracy": float(oa),
+        "kappa": float(kappa),
+        "train_polygons": int(len(train_polys)),
+        "test_polygons": int(len(test_polys)),
+        "test_pixels": int(len(y_test)),
+        "test_polygons_per_class": test_polys_per_class,
+        "per_class": {
+            name: {k: float(report[name][k]) for k in ("precision", "recall", "f1-score")}
+            for name in CLASS_NAMES
+        },
+        "confusion_matrix": cm.tolist(),
+    }
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    metrics_path = os.path.join(OUTPUT_DIR, f"metrics_{YEAR}.json")
+    with open(metrics_path, "w") as f:
+        json.dump(metrics, f, indent=2)
+    print(f"Saved: {metrics_path}")
     return clf
 
 
+def block_edges(feature_stack, dim):
+    """Start/stop indices of the Dask chunks along one dimension (one block if not chunked)."""
+    if feature_stack.chunks is None:
+        return [(0, feature_stack.sizes[dim])]
+    sizes = feature_stack.chunksizes[dim]
+    edges = np.concatenate([[0], np.cumsum(sizes)])
+    return list(zip(edges[:-1], edges[1:]))
+
+
 def predict_map(clf, feature_stack, output_path):
-    """Run wall-to-wall prediction and save classified GeoTIFF."""
-    print("\nPredicting full AOI...")
-    print("(This triggers the full data download — may take 10-20 min)")
+    """
+    Run wall-to-wall prediction block by block and save a classified GeoTIFF.
+
+    Each Dask chunk of the feature stack is computed, classified and released
+    before the next one, so memory use depends on CHUNKSIZE, not on the size
+    of the area of interest.
+    """
+    print("\nPredicting full AOI block by block...")
+    print("(This triggers the data download — may take 10-20 min)")
+
+    n_bands, ny, nx = (feature_stack.sizes[d] for d in ("band", "y", "x"))
+    classified = np.zeros((ny, nx), dtype=np.uint8)
+    blocks = [(ys, xs) for ys in block_edges(feature_stack, "y")
+              for xs in block_edges(feature_stack, "x")]
 
     t0 = time.time()
-    stack_computed = feature_stack.compute()
-    t1 = time.time()
-    print(f"  Data loaded in {(t1 - t0) / 60:.1f} min")
-
-    n_bands, ny, nx = stack_computed.shape
-    flat = stack_computed.values.reshape(n_bands, -1).T
-
-    valid = ~np.any(np.isnan(flat), axis=1)
-    predictions = np.zeros(flat.shape[0], dtype=np.uint8)
-    if valid.sum() > 0:
-        predictions[valid] = clf.predict(flat[valid])
-
-    classified = predictions.reshape(ny, nx)
+    for i, ((y0, y1), (x0, x1)) in enumerate(blocks, 1):
+        block = feature_stack.isel(y=slice(y0, y1), x=slice(x0, x1)).values
+        flat = block.reshape(n_bands, -1).T
+        valid = ~np.any(np.isnan(flat), axis=1)
+        pred = np.zeros(flat.shape[0], dtype=np.uint8)
+        if valid.any():
+            pred[valid] = clf.predict(flat[valid])
+        classified[y0:y1, x0:x1] = pred.reshape(y1 - y0, x1 - x0)
+        print(f"  Block {i}/{len(blocks)} done ({(time.time() - t0) / 60:.1f} min)")
 
     classified_da = xr.DataArray(
         classified[np.newaxis, :, :],
         dims=["band", "y", "x"],
-        coords={"y": stack_computed.coords["y"], "x": stack_computed.coords["x"]},
+        coords={"y": feature_stack.coords["y"].values, "x": feature_stack.coords["x"].values},
     )
     classified_da = classified_da.rio.write_crs(
-        stack_computed.rio.crs or f"EPSG:{EPSG}"
+        feature_stack.rio.crs or f"EPSG:{EPSG}"
     )
+    classified_da = classified_da.rio.write_nodata(0)
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     classified_da.rio.to_raster(output_path, driver="GTiff", dtype="uint8")
